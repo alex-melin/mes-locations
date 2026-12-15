@@ -42,5 +42,7 @@ done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
 # Signature locale (nécessaire pour le Trousseau)
+# Retire les attributs étendus (Finder, iCloud) que codesign refuse
+xattr -cr "$APP"
 codesign --force --deep --sign - --identifier fr.meslocations.app "$APP"
 echo "OK : $APP"

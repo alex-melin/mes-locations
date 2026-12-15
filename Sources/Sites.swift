@@ -221,7 +221,7 @@ final class LogoCache: ObservableObject {
                    let png = rep.representation(using: .png, properties: [:]) {
                     try? png.write(to: file)
                 }
-                await MainActor.run { LogoCache.shared.images[domain] = img }
+                await MainActor.run { LogoCache.shared.images[domain] = NSImage(data: data) }
                 return
             }
         }
