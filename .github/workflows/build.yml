@@ -1,0 +1,58 @@
+name: Compiler et publier
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.0.0-dev" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compiler l'app (Apple Silicon + Intel)
+        env:
+          ARCHS: "arm64 x86_64"
+          VERSION: ${{ steps.v.outputs.version }}
+          UPDATE_REPO: ${{ github.repository }}
+        run: bash scripts/build-app.sh
+
+      - name: Créer le .zip et le .dmg
+        run: |
+          cd build
+          ditto -c -k --keepParent "Mes Locations.app" MesLocations.zip
+          mkdir dmg
+          cp -R "Mes Locations.app" dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "Mes Locations" -srcfolder dmg -ov -format UDZO MesLocations.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MesLocations
+          path: |
+            build/MesLocations.dmg
+            build/MesLocations.zip
+
+      - name: Publier la version
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/MesLocations.dmg
+            build/MesLocations.zip
+          generate_release_notes: true
