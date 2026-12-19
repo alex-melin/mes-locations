@@ -47,6 +47,10 @@ struct SettingsView: View {
                 .padding(20)
                 .tabItem { Label("Hostaway", systemImage: "key.fill") }
 
+            StripeKeyForm { Task { await store.stripe.refresh() } }
+                .padding(20)
+                .tabItem { Label("Stripe", systemImage: "creditcard.fill") }
+
             sitesTab
                 .padding(20)
                 .tabItem { Label("Sites", systemImage: "globe") }
