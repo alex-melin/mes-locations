@@ -89,7 +89,9 @@ final class Updater {
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         p.arguments = ["-c", script]
         try p.run()
-        NSApp.terminate(nil)
+        // Différé hors de cette tâche : la fermeture attend l'enregistrement des connexions,
+        // qui a besoin de la file principale.
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0)
     }
 
     private func run(_ tool: String, _ args: [String]) throws {

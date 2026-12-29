@@ -16,22 +16,37 @@ final class WebViewStore: ObservableObject {
     private(set) var views: [String: WKWebView] = [:]
     private var delegates: [String: WebDelegate] = [:]
     private var observers: [NSKeyValueObservation] = []
+    private var homes: [String: URL] = [:]
     private var lastViewed: [String: Date] = [:]
+    private var nextRefresh: [String: Date] = [:]
     private var timers: [Timer] = []
+    private var activity: NSObjectProtocol?
     var currentId: String?
+    /// Indique si un site doit rester connecté (Réglages › Sites).
+    var shouldKeepConnected: (String) -> Bool = { _ in true }
 
     init() {
-        // Toutes les 10 minutes : rafraîchit les onglets non consultés pour garder les sessions ouvertes.
-        timers.append(Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { [weak self] _ in
+        // Empêche macOS d'endormir l'app en arrière-plan, ce qui arrêterait les minuteries.
+        // Le Mac peut toujours se mettre en veille.
+        activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,
+                                                         reason: "Garder les sites connectés")
+        // Toutes les minutes : signale une présence, et rafraîchit les sites dont c'est le tour.
+        timers.append(Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.keepAlive() }
         })
         // Toutes les 5 minutes : rend durables les cookies de session (connexion gardée après redémarrage).
+        // AppDelegate le refait à la fermeture.
         timers.append(Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { _ in
             Task { @MainActor in WebViewStore.persistSessionCookies() }
         })
-        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification,
-                                               object: nil, queue: .main) { _ in
-            Task { @MainActor in WebViewStore.persistSessionCookies() }
+        // Au réveil du Mac : rafraîchit tout, une fois le Wi-Fi revenu.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                self?.nextRefresh.removeAll()
+                self?.keepAlive()
+            }
         }
     }
 
@@ -46,6 +61,12 @@ final class WebViewStore: ObservableObject {
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
         config.preferences.isElementFullscreenEnabled = true
         config.suppressesIncrementalRendering = false
+        if #available(macOS 14.0, *) {
+            config.preferences.inactiveSchedulingPolicy = .none   // ne pas suspendre les onglets masqués
+        }
+        config.userContentController.addUserScript(
+            WKUserScript(source: KeepAliveScript.trackDrafts, injectionTime: .atDocumentStart,
+                         forMainFrameOnly: true, in: KeepAliveScript.world))
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.allowsBackForwardNavigationGestures = true
@@ -55,6 +76,7 @@ final class WebViewStore: ObservableObject {
         let delegate = WebDelegate()
         webView.navigationDelegate = delegate
         webView.uiDelegate = delegate
+        delegate.tab = webView
         delegates[site.id] = delegate
 
         let id = site.id
@@ -66,23 +88,53 @@ final class WebViewStore: ObservableObject {
         })
 
         if let url = URL(string: site.url) {
+            homes[site.id] = url
             webView.load(URLRequest(url: url))
         }
+        nextRefresh[site.id] = Date().addingTimeInterval(.random(in: 480...600))
         views[site.id] = webView
         return webView
     }
 
     func markViewed(_ id: String) {
+        // L'onglet quitté vient d'être consulté, lui aussi.
+        if let currentId { lastViewed[currentId] = Date() }
         currentId = id
         lastViewed[id] = Date()
     }
 
     private func keepAlive() {
         let now = Date()
-        for (id, view) in views where id != currentId && id != "whatsapp" {
-            let last = lastViewed[id] ?? .distantPast
-            guard now.timeIntervalSince(last) > 600, !view.isLoading, view.url != nil else { continue }
-            view.reload()
+        for (id, view) in views where shouldKeepConnected(id) && !view.isLoading {
+            guard let url = view.url else {
+                // Page jamais chargée (pas de réseau au lancement) : nouvel essai.
+                if let home = homes[id] { view.load(URLRequest(url: home)) }
+                continue
+            }
+            view.evaluateJavaScript(KeepAliveScript.presence, in: nil, in: KeepAliveScript.world)
+
+            // WhatsApp garde sa propre liaison permanente.
+            guard id != "whatsapp", now >= nextRefresh[id] ?? .distantPast,
+                  !KeepAliveScript.isLogout(url) else { continue }
+            nextRefresh[id] = now.addingTimeInterval(.random(in: 480...600))
+            refresh(id, view)
+        }
+    }
+
+    /// Recharge un onglet laissé de côté. S'il est affiché, consulté récemment, ou s'il contient
+    /// une saisie, contacte seulement le serveur sans toucher à la page.
+    private func refresh(_ id: String, _ view: WKWebView) {
+        view.evaluateJavaScript(KeepAliveScript.hasDraft, in: nil, in: KeepAliveScript.world) { [weak self] result in
+            guard let self else { return }
+            var hasDraft = true   // en cas de doute, ne pas recharger
+            if case .success(let value) = result { hasDraft = (value as? Bool) ?? true }
+            let idle = Date().timeIntervalSince(self.lastViewed[id] ?? .distantPast) > 600
+            let fromForm = self.delegates[id]?.loadedFromForm ?? false
+            if id != self.currentId, idle, !hasDraft, !fromForm {
+                view.reload()
+            } else {
+                view.evaluateJavaScript(KeepAliveScript.ping, in: nil, in: KeepAliveScript.world)
+            }
         }
     }
 
@@ -92,17 +144,21 @@ final class WebViewStore: ObservableObject {
         return Int(title[title.index(after: open)..<close]) ?? 0
     }
 
-    static func persistSessionCookies() {
+    static func persistSessionCookies(completion: @escaping () -> Void = {}) {
         let store = WKWebsiteDataStore.default().httpCookieStore
         store.getAllCookies { cookies in
+            let group = DispatchGroup()
             for cookie in cookies where cookie.isSessionOnly {
                 var props = cookie.properties ?? [:]
                 props[.expires] = Date().addingTimeInterval(30 * 24 * 3600)
                 props.removeValue(forKey: .discard)
+                if cookie.isHTTPOnly { props[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
                 if let durable = HTTPCookie(properties: props) {
-                    store.setCookie(durable)
+                    group.enter()
+                    store.setCookie(durable) { group.leave() }
                 }
             }
+            group.notify(queue: .main) { completion() }
         }
     }
 }
@@ -137,6 +193,10 @@ struct WebHost: NSViewRepresentable {
 @MainActor
 final class WebDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     private var popupWindows: [NSWindow] = []
+    /// Onglet principal (les pop-ups partagent ce délégué).
+    weak var tab: WKWebView?
+    /// La page affichée vient de l'envoi d'un formulaire : la recharger le renverrait.
+    private(set) var loadedFromForm = false
 
     // MARK: Pop-ups
 
@@ -219,6 +279,9 @@ final class WebDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloa
         if navigationAction.shouldPerformDownload {
             decisionHandler(.download, preferences)
         } else {
+            if webView === tab, navigationAction.targetFrame?.isMainFrame == true {
+                loadedFromForm = (navigationAction.request.httpMethod ?? "GET") != "GET"
+            }
             decisionHandler(.allow, preferences)
         }
     }

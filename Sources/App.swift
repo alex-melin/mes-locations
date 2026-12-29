@@ -4,6 +4,7 @@ import Combine
 
 @main
 struct MesLocationsApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = AppStore()
 
     var body: some Scene {
@@ -49,6 +50,10 @@ final class AppStore: ObservableObject {
         webViews.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
         dashboard.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
         stripe.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
+
+        webViews.shouldKeepConnected = { [weak self] id in
+            self?.sites.contains { $0.id == id && $0.enabled && $0.keepConnected } ?? false
+        }
 
         // Les sites de location sont ouverts dès le lancement ; ceux de la Comptabilité
         // au premier clic, puis gardés ouverts.

@@ -8,7 +8,7 @@
 - **Comptabilité** : vos accès fournisseurs classés en trois parties (Kérity-Ki, Villa Mana, commun), puis par catégorie. Bouton « Ajouter un accès » dans chaque partie.
 - **Paiements Stripe** (V4) : solde disponible et en attente, total encaissé ce mois-ci, prochain virement vers la banque, derniers paiements et derniers virements. Lecture seule, mis à jour toutes les 10 minutes. Bouton pour ouvrir le tableau de bord Stripe complet.
 
-Les connexions restent ouvertes : l'app garde les cookies d'un lancement à l'autre et rafraîchit en arrière-plan les onglets non consultés. Les banques et les impôts redemandent quand même leur double authentification, c'est imposé par ces sites.
+Les connexions restent ouvertes : l'app garde les cookies d'un lancement à l'autre et maintient une activité sur chaque site ouvert, y compris l'onglet affiché, quand l'app est en arrière-plan et au réveil du Mac. Une page où vous êtes en train d'écrire n'est jamais rechargée. Pour arrêter ce maintien sur un site, décochez « Rester connecté » dans *Réglages › Sites*. Quand l'app est fermée ou le Mac en veille, rien n'est maintenu. Les banques et les impôts redemandent quand même leur double authentification, c'est imposé par ces sites.
 
 ## Installer
 
