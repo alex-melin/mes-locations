@@ -47,16 +47,20 @@ struct SettingsView: View {
                 .padding(20)
                 .tabItem { Label("Hostaway", systemImage: "key.fill") }
 
+            StripeKeyForm { Task { await store.stripe.refresh() } }
+                .padding(20)
+                .tabItem { Label("Stripe", systemImage: "creditcard.fill") }
+
             sitesTab
                 .padding(20)
                 .tabItem { Label("Sites", systemImage: "globe") }
         }
-        .frame(width: 680, height: 560)
+        .frame(width: 760, height: 560)
     }
 
     private var sitesTab: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Cochez les sites à afficher et changez leur page de départ si besoin. Les changements d'adresse s'appliquent au prochain lancement.")
+            Text("Cochez les sites à afficher et changez leur page de départ si besoin. Les changements d'adresse s'appliquent au prochain lancement. « Rester connecté » maintient une activité sur le site tant que l'app est ouverte.")
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -70,6 +74,10 @@ struct SettingsView: View {
                                 .textFieldStyle(.roundedBorder)
                                 .frame(width: 160)
                             TextField("Adresse", text: $site.url).textFieldStyle(.roundedBorder)
+                            Toggle("Rester connecté", isOn: $site.keepConnected)
+                                .toggleStyle(.checkbox)
+                                .fixedSize()
+                                .help("Évite la déconnexion automatique après une période d'inactivité")
                             if site.isCustom {
                                 Button {
                                     store.removeSite(site)

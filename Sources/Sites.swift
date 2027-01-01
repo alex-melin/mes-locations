@@ -29,6 +29,7 @@ struct Site: Identifiable, Codable, Hashable {
     var icon: String            // symbole SF Symbols utilisé si le logo ne charge pas
     var url: String
     var enabled: Bool = true
+    var keepConnected: Bool = true   // maintenir une activité pour éviter les déconnexions
     var zone: Zone = .location
     var category: String = ""   // pour la Comptabilité : Banque, Énergie…
 
@@ -45,6 +46,7 @@ struct Site: Identifiable, Codable, Hashable {
         icon = (try? c.decode(String.self, forKey: .icon)) ?? "globe"
         url = try c.decode(String.self, forKey: .url)
         enabled = (try? c.decode(Bool.self, forKey: .enabled)) ?? true
+        keepConnected = (try? c.decode(Bool.self, forKey: .keepConnected)) ?? true
         zone = (try? c.decode(Zone.self, forKey: .zone)) ?? .location
         category = (try? c.decode(String.self, forKey: .category)) ?? ""
     }

@@ -4,6 +4,7 @@ import Combine
 
 @main
 struct MesLocationsApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = AppStore()
 
     var body: some Scene {
@@ -41,12 +42,18 @@ final class AppStore: ObservableObject {
     @Published var sites: [Site] = Site.load()
     let webViews = WebViewStore()
     let dashboard = DashboardModel()
+    let stripe = StripeModel()
     private var bag: Set<AnyCancellable> = []
 
     init() {
         // Les pastilles de non-lus et les données Hostaway redessinent la barre latérale.
         webViews.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
         dashboard.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
+        stripe.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &bag)
+
+        webViews.shouldKeepConnected = { [weak self] id in
+            self?.sites.contains { $0.id == id && $0.enabled && $0.keepConnected } ?? false
+        }
 
         // Les sites de location sont ouverts dès le lancement ; ceux de la Comptabilité
         // au premier clic, puis gardés ouverts.
@@ -108,6 +115,9 @@ struct MainView: View {
                 MaisonView()
                     .opacity(store.selection == "maison" ? 1 : 0)
                     .allowsHitTesting(store.selection == "maison")
+                StripeView(model: store.stripe)
+                    .opacity(store.selection == StripeView.selectionId ? 1 : 0)
+                    .allowsHitTesting(store.selection == StripeView.selectionId)
 
                 let site = store.currentSite
                 VStack(spacing: 0) {
@@ -156,6 +166,11 @@ struct Sidebar: View {
                             badge: store.comptaUnread) {
                     GradientIcon(symbol: "eurosign.circle.fill", colors: [.green, .teal])
                 } action: { store.selection = "compta" }
+
+                SidebarCard(title: "Paiements Stripe", selected: store.selection == StripeView.selectionId, badge: 0) {
+                    GradientIcon(symbol: "creditcard.fill",
+                                 colors: [Color(red: 0.39, green: 0.36, blue: 1.0), .purple])
+                } action: { store.selection = StripeView.selectionId }
             }
             .padding(10)
         }
